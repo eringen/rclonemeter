@@ -4,7 +4,8 @@ const controls = [...document.querySelectorAll("[data-period]")];
 const views = new Map();
 let range = new URLSearchParams(location.search).get("range");
 if (!controls.some((btn) => btn.dataset.period === range)) range = "24h";
-let data, request, signature, timer;
+let data, request, signature, retry, watchdog;
+let streaming = false;
 const number = (n, digits = 1) =>
   n == null ? "—" : n.toLocaleString("en-US", { maximumFractionDigits: digits });
 function units(n) {
@@ -14,13 +15,6 @@ function units(n) {
 }
 function volume(n) {
   return units(n).join(" ").trim();
-}
-function duration(n) {
-  if (n == null) return "—";
-  const days = Math.floor(n / 86400);
-  return (
-    (days ? days + "d " : "") + Math.floor((n / 3600) % 24) + "h " + Math.floor((n / 60) % 60) + "m"
-  );
 }
 const dates = new Map();
 function format(t, type) {
@@ -39,39 +33,12 @@ function format(t, type) {
   return dates.get(type).format(t * 1000);
 }
 
-function makeSection(source, index) {
-  const isTotal = index === -1;
-  function create(template, target) {
-    const item = $(template).content.firstElementChild.cloneNode(true);
-    item.classList.add(isTotal ? "combined" : "source" + (index % 4));
-    const title = $("h3", item);
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("viewBox", "0 0 24 24");
-    svg.setAttribute("aria-hidden", "true");
-    const path = document.createElementNS(svg.namespaceURI, "path");
-    path.setAttribute(
-      "d",
-      isTotal ? "M3 12h4l3-8 4 16 3-10 2 2h2" : "m3 8 9-5 9 5-9 5zM3 12l9 5 9-5M3 16l9 5 9-5",
-    );
-    path.setAttribute("fill", "none");
-    path.setAttribute("stroke", "currentColor");
-    path.setAttribute("stroke-width", "2");
-    path.setAttribute("stroke-linejoin", "round");
-    path.setAttribute("stroke-linecap", "round");
-    svg.append(path);
-    title.append(svg, source.label);
-    $(target).append(item);
-    return item;
-  }
-  const card = create("#card", "#cards");
-  const plot = create("#plot", "#charts");
+function bindSection(source) {
+  const card = $("#card-" + source.id);
+  const plot = $("#plot-" + source.id);
   const graph = $("canvas", plot);
   const tip = $(".tooltip", plot);
   const view = { card, plot, graph, tip, source, index: -1 };
-  if (isTotal) {
-    $(".uptime dt", card).textContent = "Sources online";
-    $('[data-field="bytes"]', card).previousElementSibling.textContent = "Mount totals";
-  }
   graph.addEventListener("pointermove", (e) => {
     const rect = graph.getBoundingClientRect();
     const next = Math.floor((e.clientX - rect.left - view.left) / view.step);
@@ -128,48 +95,6 @@ function spark(node, values) {
   ctx.globalAlpha = 1;
 }
 
-function renderCard({ card, source }) {
-  const row = data.current[source.id];
-  const [value, unit] = units(row.rate);
-  const rate = $(".rate", card);
-  const suffix = document.createElement("span");
-  suffix.textContent = unit ? unit + "/s" : "";
-  rate.replaceChildren(value + " ", suffix);
-  const state = $(".state", card);
-  const recent = data.live.slice(-60).map((p) => p[source.id].listingRate);
-  const listing = recent.slice(-5).some((n) => n > 0);
-  state.dataset.state = row.status !== "ok" ? "warn" : row.rate > 0 || listing ? "active" : "idle";
-  state.textContent =
-    row.status === "partial"
-      ? "Partial"
-      : row.status !== "ok"
-        ? "Offline"
-        : row.rate > 0 && listing
-          ? "Listing + traffic"
-          : row.rate > 0
-            ? "Transferring"
-            : listing
-              ? "Listing"
-              : row.rate == null
-                ? "Sampling"
-                : "Idle";
-  $(".pace", card).textContent = number(row.listingRate);
-  spark($(".spark", card), recent);
-  for (const el of card.querySelectorAll("dd")) {
-    const key = el.dataset.field;
-    if (key === "uptime" && source.id === "combined") {
-      el.textContent =
-        data.sources.filter((s) => data.current[s.id].status === "ok").length +
-        " / " +
-        data.sources.length;
-    } else {
-      el.textContent =
-        key === "bytes" ? volume(row.bytes) : key === "uptime" ? duration(row.uptime) : number(row[key]);
-    }
-    el.classList.toggle("alert", key === "errors" && row.errors > 0);
-  }
-}
-
 function renderPlot(view) {
   const { plot, source, graph, tip } = view;
   const live = data.range === "live";
@@ -179,9 +104,9 @@ function renderPlot(view) {
   const sum = measured.length ? measured.reduce((a, b) => a + b, 0) : null;
   const max = Math.max(...measured, 0);
   const summary = $(".sum", plot);
-  const value = document.createElement("strong");
+  const value = $("strong", summary);
   value.textContent = live && measured.length ? volume(max) + "/s" : volume(sum);
-  summary.replaceChildren(value, live ? "peak" : "in range");
+  $("span", summary).textContent = live ? "peak" : "in range";
   const totals = data.totals[source.id];
   $(".stats", plot)
     .querySelectorAll("dd")
@@ -278,18 +203,16 @@ function render() {
   if (!data) return;
   const next = JSON.stringify([data.sources, data.timezone, data.title]);
   if (next !== signature) {
+    // A different source list after a server restart needs new plot markup.
+    if (signature) {
+      location.reload();
+      return;
+    }
     signature = next;
     views.clear();
     dates.clear();
-    $("#cards").replaceChildren();
-    $("#charts").replaceChildren();
-    $(".host").textContent = data.title;
-    document.title = data.title + " · rclonemeter";
-    $("#timezone").textContent = data.timezone;
-    if (data.sources.length > 1) makeSection({ id: "combined", label: "Combined" }, -1);
-    data.sources.forEach(makeSection);
-    $("#cards").className = "grid" + (views.size === 1 ? " one" : views.size % 3 === 0 ? "" : " two");
-    $("#charts").className = "plots" + (views.size === 1 ? " one" : "");
+    if (data.sources.length > 1) bindSection({ id: "combined", label: "Combined" });
+    data.sources.forEach(bindSection);
   }
   const state = data.current.combined;
   const status = $("#status");
@@ -298,7 +221,8 @@ function render() {
     state.status === "ok" ? "Live" : state.status === "partial" ? "Partial data" : "Sources offline";
   $("#updated").textContent = "Updated " + format(state.at, "clock");
   for (const view of views.values()) {
-    renderCard(view);
+    const entries = data.live.slice(-60).map((p) => p[view.source.id].listingRate);
+    spark($(".spark", view.card), entries);
     renderPlot(view);
   }
   $("#coverage").textContent =
@@ -308,43 +232,100 @@ function render() {
     data.timezone;
 }
 
-async function refresh() {
-  clearTimeout(timer);
-  if (request) request.abort();
+// TalkDOM morphs the server-rendered cards and delivers chart data as text.
+// Only the original canvases own pointer, focus and tooltip state.
+const meters = $("#cards"),
+  series = $("#series");
+function applyChart(next) {
+  if (next.range !== range) return;
+  if (next.incremental) {
+    if (!data || data.range !== range) return;
+    next.live = [...data.live, ...next.live].slice(-301);
+    if (next.points.length) next.points = [...data.points.slice(0, -1), next.points[0]];
+  }
+  data = next;
+  render();
+}
+
+function setTransport(text) {
+  $("#transport").textContent = text;
+}
+
+// Use HTTP only during an outage. An arriving WebSocket frame cancels
+// any pending HTTP response, including a slow response to a range change.
+async function fallback() {
+  streaming = false;
+  clearTimeout(watchdog);
+  clearTimeout(retry);
+  request?.abort();
   const controller = new AbortController();
   request = controller;
+  const timeout = setTimeout(() => controller.abort(), 5000);
+  setTransport("HTTP fallback");
   try {
-    const r = await fetch("/api/dashboard?range=" + range, {
-      cache: "no-store",
-      signal: controller.signal,
-    });
-    if (!r.ok) throw Error("Dashboard unavailable");
-    const result = await r.json();
-    if (request !== controller) return;
-    data = result;
-    render();
-  } catch (err) {
-    if (controller.signal.aborted) return;
-    $("#status").dataset.state = "warn";
-    $("#status").textContent = "Connection lost · retrying";
+    const r = await fetch("/updates?range=" + range, { cache: "no-store", signal: controller.signal });
+    if (!r.ok) throw Error("No measurements");
+    const [cards, chart] = await r.json();
+    if (request !== controller || streaming) return;
+    talkDOM.morph(meters, cards.content, false);
+    applyChart(JSON.parse(chart.content));
+  } catch (error) {
+    if (request === controller) {
+      $("#status").dataset.state = "warn";
+      $("#status").textContent = "Reconnecting";
+    }
   } finally {
-    if (request === controller) timer = setTimeout(refresh, 2000);
+    clearTimeout(timeout);
+    if (request === controller && !streaming) retry = setTimeout(fallback, 2000);
   }
 }
+
+function expectUpdate() {
+  clearTimeout(watchdog);
+  watchdog = setTimeout(fallback, 7000);
+}
+function subscribe() {
+  request?.abort();
+  request = null;
+  clearTimeout(retry);
+  if (talkDOM.ws?.send("/ws", { range })) {
+    expectUpdate();
+  } else {
+    fallback();
+  }
+}
+meters.addEventListener("talkdom:ws:open", subscribe);
+meters.addEventListener("talkdom:ws:close", fallback);
+series.addEventListener("talkdom:done", () => {
+  const next = JSON.parse(series.textContent);
+  if (next.range !== range) return;
+  if (!streaming && next.incremental) {
+    subscribe();
+    return;
+  }
+  streaming = true;
+  clearTimeout(retry);
+  request?.abort();
+  request = null;
+  expectUpdate();
+  setTransport("WebSocket");
+  applyChart(next);
+});
 
 function select(period) {
   range = period;
   controls.forEach((btn) => btn.setAttribute("aria-pressed", String(btn.dataset.period === range)));
   $("#csv").href = "/api/history.csv?source=all&range=" + range;
   for (const view of views.values()) view.index = -1;
-  refresh();
 }
 controls.forEach((btn) =>
   btn.addEventListener("click", () => {
     history.replaceState(null, "", "?range=" + btn.dataset.period);
     select(btn.dataset.period);
+    subscribe();
   }),
 );
 addEventListener("resize", render);
 matchMedia("(prefers-color-scheme:dark)").addEventListener("change", render);
 select(range);
+expectUpdate();

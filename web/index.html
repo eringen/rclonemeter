@@ -4,9 +4,11 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
-    <title>rclonemeter</title>
+    <title>{{.Title}} · rclonemeter</title>
     <link rel="stylesheet" href="/style.css" />
+    <script src="/talkdom/talkdom.min.js" defer></script>
     <script src="/charts.js" defer></script>
+    <script src="/talkdom/talkdom-ws.min.js" defer></script>
   </head>
   <body>
     <header>
@@ -24,7 +26,7 @@
             />
           </svg>
           <h1>rclonemeter</h1>
-          <span class="host"></span>
+          <span class="host">{{.Title}}</span>
         </div>
         <div class="connection">
           <span id="status" role="status">Connecting</span><span id="updated"></span>
@@ -35,9 +37,10 @@
       <section aria-labelledby="overview">
         <div class="head">
           <h2 id="overview">Live activity</h2>
-          <span class="note">Updates every 2 seconds</span>
+          <span class="note"><span id="transport">Connecting</span> · 2s samples</span>
         </div>
-        <div class="grid" id="cards"></div>
+        <div class="{{.Grid}}" id="cards" receiver="meters ws: /ws">{{template "cards" .}}</div>
+        <div id="series" receiver="series ws: /ws" hidden></div>
         <div class="hint">
           <svg aria-hidden="true" viewBox="0 0 20 20">
             <circle cx="10" cy="10" r="8" />
@@ -64,7 +67,32 @@
             CSV
           </a>
         </div>
-        <div id="charts"></div>
+        <div id="charts" class="{{.Plots}}">{{range .Cards}}
+          <article id="plot-{{.ID}}" class="plot {{.Class}}">
+            <div class="row">
+              {{template "heading" .}}
+              <span class="sum"><strong></strong><span></span></span>
+            </div>
+            <div class="chart">
+              <canvas tabindex="0" role="img"></canvas>
+              <div class="tooltip" hidden></div>
+            </div>
+            <dl class="stats">
+              <div>
+                <dt>Today</dt>
+                <dd></dd>
+              </div>
+              <div>
+                <dt>This month</dt>
+                <dd></dd>
+              </div>
+              <div>
+                <dt>Last 365 days</dt>
+                <dd></dd>
+              </div>
+            </dl>
+          </article>
+        {{end}}</div>
         <p id="coverage" class="note"></p>
       </section>
       <details>
@@ -80,75 +108,40 @@
           indicates missing observations. Combined values sum the available readings.
         </p>
         <p>
-          Time zone <span id="timezone"></span>. Live covers up to ten minutes. Longer ranges include the
+          Time zone <span id="timezone">{{.Zone}}</span>. Live covers up to ten minutes. Longer ranges include the
           current hour or day. CSV exports all series in bytes per interval, leaving unavailable
           observations blank.
         </p>
       </details>
     </main>
-    <template id="card">
-      <article class="card">
-        <div class="row">
-          <h3></h3>
-          <span class="state"></span>
-        </div>
-        <div class="rate"></div>
-        <div class="scan">
-          <div>
-            <strong class="pace"></strong>
-            <div class="small">Entries listed / s</div>
-          </div>
-          <canvas class="spark" role="img" aria-label="Recent listing rate"></canvas>
-        </div>
-        <dl>
-          <div>
-            <dt>Entries listed</dt>
-            <dd data-field="listed"></dd>
-          </div>
-          <div>
-            <dt>Since mount start</dt>
-            <dd data-field="bytes"></dd>
-          </div>
-          <div>
-            <dt>Open transfers</dt>
-            <dd data-field="transfers"></dd>
-          </div>
-          <div>
-            <dt>Errors</dt>
-            <dd data-field="errors"></dd>
-          </div>
-          <div class="uptime">
-            <dt>Mount uptime</dt>
-            <dd data-field="uptime"></dd>
-          </div>
-        </dl>
-      </article>
-    </template>
-    <template id="plot">
-      <article class="plot">
-        <div class="row">
-          <h3></h3>
-          <span class="sum"></span>
-        </div>
-        <div class="chart">
-          <canvas tabindex="0" role="img"></canvas>
-          <div class="tooltip" hidden></div>
-        </div>
-        <dl class="stats">
-          <div>
-            <dt>Today</dt>
-            <dd></dd>
-          </div>
-          <div>
-            <dt>This month</dt>
-            <dd></dd>
-          </div>
-          <div>
-            <dt>Last 365 days</dt>
-            <dd></dd>
-          </div>
-        </dl>
-      </article>
-    </template>
   </body>
 </html>
+{{define "heading"}}
+<h3>
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="{{if .Combined}}M3 12h4l3-8 4 16 3-10 2 2h2{{else}}m3 8 9-5 9 5-9 5zM3 12l9 5 9-5M3 16l9 5 9-5{{end}}"
+      fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  </svg>
+  {{.Label}}
+</h3>
+{{end}}
+{{define "cards"}}{{range .Cards}}
+<article id="card-{{.ID}}" class="card {{.Class}}">
+  <div class="row">
+    {{template "heading" .}}
+    <span class="state" data-state="{{.State}}">{{.Activity}}</span>
+  </div>
+  <div class="rate">{{.Rate}} <span>{{.Unit}}</span></div>
+  <div class="scan">
+    <div><strong class="pace">{{.Pace}}</strong><div class="small">Entries listed / s</div></div>
+    <canvas class="spark" morph-ignore role="img" aria-label="Recent listing rate"></canvas>
+  </div>
+  <dl>
+    <div><dt>Entries listed</dt><dd data-field="listed">{{.Listed}}</dd></div>
+    <div><dt>{{if .Combined}}Mount totals{{else}}Since mount start{{end}}</dt><dd data-field="bytes">{{.Bytes}}</dd></div>
+    <div><dt>Open transfers</dt><dd data-field="transfers">{{.Transfers}}</dd></div>
+    <div><dt>Errors</dt><dd data-field="errors"{{if .Alert}} class="alert"{{end}}>{{.Errors}}</dd></div>
+    <div class="uptime"><dt>{{if .Combined}}Sources online{{else}}Mount uptime{{end}}</dt><dd data-field="uptime">{{.Uptime}}</dd></div>
+  </dl>
+</article>
+{{end}}{{end}}

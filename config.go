@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -56,7 +57,7 @@ func loadConfig(path string) (config, error) {
 	if err := decoder.Decode(&c); err != nil {
 		return c, fmt.Errorf("invalid configuration: %w", err)
 	}
-	if decoder.More() {
+	if err := decoder.Decode(new(any)); err != io.EOF {
 		return c, fmt.Errorf("unexpected data after configuration")
 	}
 	return c, c.validate(filepath.Dir(path))
