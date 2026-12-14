@@ -1,0 +1,10 @@
+{
+  "title": "Rclone traffic",
+  "host": "127.0.0.1",
+  "port": 3030,
+  "database": "history.sqlite3",
+  "timezone": "UTC",
+  "sources": [
+    {"id": "archive", "label": "Archive", "url": "http://127.0.0.1:5572"}
+  ]
+}
