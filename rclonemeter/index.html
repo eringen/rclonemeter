@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <title>rclonemeter</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script src="/charts.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap bar">
+        <div class="brand">
+          <svg aria-hidden="true" viewBox="0 0 36 36">
+            <rect width="36" height="36" rx="11" fill="#182841" />
+            <path
+              d="M8 20h5l4-10 4 16 3-9h4"
+              fill="none"
+              stroke="#82deef"
+              stroke-width="3"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+          <h1>rclonemeter</h1>
+          <span class="host"></span>
+        </div>
+        <div class="connection">
+          <span id="status" role="status">Connecting</span><span id="updated"></span>
+        </div>
+      </div>
+    </header>
+    <main class="wrap">
+      <section aria-labelledby="overview">
+        <div class="head">
+          <h2 id="overview">Live activity</h2>
+          <span class="note">Updates every 2 seconds</span>
+        </div>
+        <div class="grid" id="cards"></div>
+        <div class="hint">
+          <svg aria-hidden="true" viewBox="0 0 20 20">
+            <circle cx="10" cy="10" r="8" />
+            <path d="M10 9v5M10 5.5v1" />
+          </svg>
+          <span
+            >Folder listings can increase even at 0 B/s. Repeat visits count. Use the listing rate to
+            follow scan activity.</span
+          >
+        </div>
+      </section>
+      <section aria-labelledby="history">
+        <div class="head tools">
+          <h2 id="history">Traffic history</h2>
+          <div class="period" role="group" aria-label="Time range">
+            <button data-period="live">Live</button><button data-period="24h">24h</button
+            ><button data-period="7d">7d</button><button data-period="30d">30d</button
+            ><button data-period="1y">1y</button>
+          </div>
+          <a id="csv" download>
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M10 2v10m-4-4 4 4 4-4M3 13v4h14v-4" />
+            </svg>
+            CSV
+          </a>
+        </div>
+        <div id="charts"></div>
+        <p id="coverage" class="note"></p>
+      </section>
+      <details>
+        <summary>How traffic is counted</summary>
+        <p>
+          Each source reports bytes transferred by its rclone process. Metadata requests, local files and
+          network overhead are outside these totals. Activity from all clients of the same process is
+          counted together. An open transfer may be idle.
+        </p>
+        <p>
+          Rates use changes between samples. Mount totals and listing counts reset on a mount restart.
+          History keeps measured changes across restarts. Each chart uses its own scale. Grey hatching
+          indicates missing observations. Combined values sum the available readings.
+        </p>
+        <p>
+          Time zone <span id="timezone"></span>. Live covers up to ten minutes. Longer ranges include the
+          current hour or day. CSV exports all series in bytes per interval, leaving unavailable
+          observations blank.
+        </p>
+      </details>
+    </main>
+    <template id="card">
+      <article class="card">
+        <div class="row">
+          <h3></h3>
+          <span class="state"></span>
+        </div>
+        <div class="rate"></div>
+        <div class="scan">
+          <div>
+            <strong class="pace"></strong>
+            <div class="small">Entries listed / s</div>
+          </div>
+          <canvas class="spark" role="img" aria-label="Recent listing rate"></canvas>
+        </div>
+        <dl>
+          <div>
+            <dt>Entries listed</dt>
+            <dd data-field="listed"></dd>
+          </div>
+          <div>
+            <dt>Since mount start</dt>
+            <dd data-field="bytes"></dd>
+          </div>
+          <div>
+            <dt>Open transfers</dt>
+            <dd data-field="transfers"></dd>
+          </div>
+          <div>
+            <dt>Errors</dt>
+            <dd data-field="errors"></dd>
+          </div>
+          <div class="uptime">
+            <dt>Mount uptime</dt>
+            <dd data-field="uptime"></dd>
+          </div>
+        </dl>
+      </article>
+    </template>
+    <template id="plot">
+      <article class="plot">
+        <div class="row">
+          <h3></h3>
+          <span class="sum"></span>
+        </div>
+        <div class="chart">
+          <canvas tabindex="0" role="img"></canvas>
+          <div class="tooltip" hidden></div>
+        </div>
+        <dl class="stats">
+          <div>
+            <dt>Today</dt>
+            <dd></dd>
+          </div>
+          <div>
+            <dt>This month</dt>
+            <dd></dd>
+          </div>
+          <div>
+            <dt>Last 365 days</dt>
+            <dd></dd>
+          </div>
+        </dl>
+      </article>
+    </template>
+  </body>
+</html>
