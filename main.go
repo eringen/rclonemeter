@@ -25,6 +25,21 @@ func main() {
 		os.Exit(1)
 	}
 }
+
+// Go's generic TCP listener may bind both families for a wildcard address.
+// Keep an explicit IPv4 or IPv6 host within its configured family.
+func listen(host string, port int) (net.Listener, error) {
+	network := "tcp"
+	if ip := net.ParseIP(host); ip != nil {
+		if ip.To4() != nil {
+			network = "tcp4"
+		} else {
+			network = "tcp6"
+		}
+	}
+	return net.Listen(network, net.JoinHostPort(host, strconv.Itoa(port)))
+}
+
 func run(ctx context.Context, args []string) error {
 	if len(args) > 0 && args[0] == "export" {
 		flags := flag.NewFlagSet("rclonemeter export", flag.ContinueOnError)
@@ -80,7 +95,7 @@ func run(ctx context.Context, args []string) error {
 		}
 		return nil
 	}
-	ln, err := net.Listen("tcp", net.JoinHostPort(c.Host, strconv.Itoa(c.Port)))
+	ln, err := listen(c.Host, c.Port)
 	if err != nil {
 		return err
 	}

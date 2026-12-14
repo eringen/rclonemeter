@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/csv"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -182,5 +183,16 @@ func TestCheckCommand(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "history.sqlite3")); !os.IsNotExist(err) {
 		t.Fatal("check wrote to history")
+	}
+}
+
+func TestIPv4Listener(t *testing.T) {
+	ln, err := listen("0.0.0.0", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	if ln.Addr().(*net.TCPAddr).IP.To4() == nil {
+		t.Fatal("IPv4 wildcard was widened to IPv6")
 	}
 }
