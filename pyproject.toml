@@ -23,3 +23,6 @@ packages = ["rclonemeter"]
 
 [tool.setuptools.package-data]
 rclonemeter = ["*.html", "*.js", "*.css", "*.svg"]
+
+[tool.ruff]
+line-length = 100
