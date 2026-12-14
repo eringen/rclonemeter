@@ -5,6 +5,7 @@ import sqlite3
 import tempfile
 import time
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
@@ -25,7 +26,7 @@ class TrafficTest(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.path = str(Path(self.temp.name) / "history.sqlite3")
-        self.t = int(time.time()) - 20
+        self.t = int(time.time()) // 3600 * 3600 - 60
         self.config = Config(
             sources=(
                 Source("alpha", "Alpha", url="http://localhost:5572"),
@@ -54,7 +55,7 @@ class TrafficTest(unittest.TestCase):
     def test_legacy_database(self):
         self.monitor.close()
         old = self.t - 3600
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db, db:
             for table in ("samples", "hourly", "daily"):
                 db.execute("DROP TABLE src_beta_" + table)
             db.execute("INSERT INTO hourly VALUES (?,?)", (dash.bucket(old, UTC), 123))
