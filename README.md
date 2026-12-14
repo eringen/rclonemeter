@@ -10,16 +10,18 @@ each transferred today. Compare sources over time or export their activity to CS
 
 ## Quick start
 
-You need Python 3.10 or newer, an IANA time zone database and at least one
-running rclone process with [Remote Control (RC)](https://rclone.org/rc/)
-enabled. The dashboard uses the Python standard library and bundled web assets.
+Build with Go 1.26 or newer. The binary includes SQLite, time zone data,
+the dashboard and [TalkDOM](https://github.com/eringen/talkdom). It needs
+a running rclone process with [Remote Control (RC)](https://rclone.org/rc/)
+enabled.
 
 ```sh
 git clone https://github.com/eringen/rclonemeter.git
 cd rclonemeter
+go build -trimpath -o rclonemeter .
 cp example.json config.json
-python3 -m rclonemeter --check
-python3 -m rclonemeter
+./rclonemeter --check
+./rclonemeter
 ```
 
 The example expects an existing RC listener on `127.0.0.1:5572`. Edit the URL
@@ -27,10 +29,17 @@ or configure authentication before running the check if your setup differs.
 Open [the dashboard](http://127.0.0.1:3030/) and allow two samples for rates.
 History starts with the first observation. Keep the process running to collect data.
 
-To install the command in a virtual environment, run `python3 -m pip install .`
-inside that environment. You can then use `rclonemeter --config /path/to/config.json`
-from any directory. Install system time zone data or the Python `tzdata` package
-if Python cannot find your time zone.
+To install the command on your Go binary path, run `go install .` from the
+checkout. Use `rclonemeter --config /path/to/config.json` from any directory.
+
+### Upgrading from Python
+
+Back up SQLite, stop the old collector and use the same JSON configuration,
+database, time zone, source IDs and `legacy_source` setting. Only set
+`legacy_source` if you already use the original unprefixed tables. Run
+`./rclonemeter --config /path/to/config.json --check` to test source access
+without writing history. Update both the server and any separate exporter
+commands to use the Go binary. The in-memory live window starts over.
 
 ## Configure sources
 
@@ -117,8 +126,23 @@ five seconds without a fresh reading the dashboard marks the source offline.
   traffic. They cannot tell you your network provider's total or identify
   the client responsible for a read.
 - SQLite retains raw deltas for eight days, hourly totals for 35 days and daily
-  totals for 410 days. Writes are batched about every ten seconds. An abrupt
-  shutdown can lose the last batch. The live graph is held in memory.
+  totals for 410 days. Each sample commits the readings together in one
+  transaction. The live graph is held in memory.
+
+## Live updates
+
+Go renders the initial cards. The dashboard opens one same-origin WebSocket
+at `/ws` and sends a range such as `{"range":"24h"}`. TalkDOM applies
+`morph` updates to the cards while keeping the chart canvases in place.
+The first update includes the selected history. Subsequent updates carry
+one live sample and the latest interval. Changing range or reconnecting
+requests a fresh view.
+
+A reverse proxy should preserve the original Host and forward WebSocket
+upgrades on `/ws`. Check for **WebSocket** beside Live activity. During a
+disconnect the dashboard temporarily fetches `/updates` over HTTP until
+the stream recovers. The server continues collecting statistics independently
+of the number of open dashboards.
 
 ## HTTP API
 
@@ -138,8 +162,9 @@ means no bytes were transferred during the observation.
 
 ## Development
 
-Run `python3 -m unittest discover -v` from the checkout. Tests use temporary
-databases, local HTTP servers and a Unix socket where available. They do not
-need a cloud account.
+Run `go test ./...`, `go test -race ./...` and `go vet ./...` from the
+checkout. Tests use temporary databases, HTTP and WebSocket servers and
+a local Unix socket. They need no cloud account. The bundled browser
+assets are documented in [web/talkdom](web/talkdom/README.md).
 
 [MIT license](LICENSE)
