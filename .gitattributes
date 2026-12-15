@@ -1,2 +1,7 @@
 # The bundled TalkDOM distribution is maintained upstream.
 web/talkdom/** linguist-vendored
+
+# Keep embedded assets and build inputs identical on every runner.
+web/** text eol=lf
+*.go text eol=lf
+*.sh text eol=lf

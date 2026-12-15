@@ -1,0 +1,117 @@
+name: Binary releases
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/release.yml
+      - scripts/release-notices.sh
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Test and build ${{ matrix.os }}-${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: darwin, arch: amd64, runner: macos-15-intel }
+          - { os: darwin, arch: arm64, runner: macos-15 }
+          - { os: linux, arch: amd64, runner: ubuntu-24.04 }
+          - { os: linux, arch: arm64, runner: ubuntu-24.04-arm }
+          - { os: windows, arch: amd64, runner: windows-2025 }
+          - { os: windows, arch: arm64, runner: windows-11-arm }
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      TARGET: ${{ matrix.os }}-${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.12'
+          architecture: ${{ matrix.arch }}
+      - name: Test and build the standalone executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(go env GOOS)-$(go env GOARCH)" = "$TARGET"
+          go mod download
+          go mod verify
+          go vet ./...
+          go test ./...
+          mkdir dist
+          file="dist/rclonemeter-$TARGET$(go env GOEXE)"
+          go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" -o "$file" .
+          version=$("$file" --version)
+          echo "$version"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            test "$version" = "rclonemeter ${GITHUB_REF_NAME#v}"
+          fi
+      - name: Collect license notices and example configuration
+        if: env.TARGET == 'linux-amd64'
+        run: |
+          bash scripts/release-notices.sh > dist/LICENSES.txt
+          cp example.json dist/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build-${{ env.TARGET }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 3
+
+  release:
+    name: Verify release assets
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: build-*
+          merge-multiple: true
+          path: dist
+      - name: Check the complete set and generate SHA-256 checksums
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          files=(rclonemeter-{darwin,linux}-{amd64,arm64} rclonemeter-windows-{amd64,arm64}.exe LICENSES.txt example.json)
+          for file in "${files[@]}"; do test -s "$file"; done
+          test "$(find . -type f | wc -l)" -eq "${#files[@]}"
+          sha256sum "${files[@]}" > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - name: Publish the tagged version
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'NOTES'
+          Download one standalone executable for your operating system and processor.
+
+          | System | Intel / AMD 64-bit | ARM64 |
+          | --- | --- | --- |
+          | macOS | `rclonemeter-darwin-amd64` | `rclonemeter-darwin-arm64` (Apple silicon) |
+          | Linux | `rclonemeter-linux-amd64` | `rclonemeter-linux-arm64` |
+          | Windows | `rclonemeter-windows-amd64.exe` | `rclonemeter-windows-arm64.exe` |
+
+          SQLite, time zone data and the TalkDOM dashboard are built in.
+          Check the download against `SHA256SUMS`. Rename the program to `rclonemeter`
+          (keep `.exe` on Windows). On macOS and Linux, run `chmod +x rclonemeter`.
+
+          For a new installation, save `example.json` as `config.json`, set your
+          rclone RC endpoint and run the program with `--check` before starting it.
+          Existing installations can keep their configuration and database.
+          NOTES
+          gh release create "$GITHUB_REF_NAME" --verify-tag \
+            --title "rclonemeter $GITHUB_REF_NAME" --notes-file notes.md dist/*
