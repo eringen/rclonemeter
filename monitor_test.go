@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -136,15 +137,19 @@ func TestSources(t *testing.T) {
 	t.Setenv("TEST_RC", "user:example")
 	server := httptest.NewServer(handler)
 	defer server.Close()
-	sock := filepath.Join(t.TempDir(), "rc")
-	l, err := net.Listen("unix", sock)
-	if err != nil {
-		t.Fatal(err)
+	sources := []source{{URL: server.URL, AuthEnv: "TEST_RC"}}
+	if runtime.GOOS != "windows" {
+		sock := filepath.Join(t.TempDir(), "rc")
+		l, err := net.Listen("unix", sock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		unix := &http.Server{Handler: handler}
+		go unix.Serve(l)
+		defer unix.Close()
+		sources = append(sources, source{Socket: sock, AuthEnv: "TEST_RC"})
 	}
-	unix := &http.Server{Handler: handler}
-	go unix.Serve(l)
-	defer unix.Close()
-	for _, s := range []source{{URL: server.URL, AuthEnv: "TEST_RC"}, {Socket: sock, AuthEnv: "TEST_RC"}} {
+	for _, s := range sources {
 		c := newCollector(s)
 		r, err := c.read(context.Background())
 		c.client.CloseIdleConnections()
@@ -160,8 +165,11 @@ func TestSources(t *testing.T) {
 		if json.Unmarshal(raw, &fields) != nil || len(fields) != 6 {
 			t.Fatal("unfiltered snapshot")
 		}
-		info, _ := os.Stat(p)
-		if info.Mode().Perm() != 0640 {
+		info, err := os.Stat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if runtime.GOOS != "windows" && info.Mode().Perm() != 0640 {
 			t.Fatal(info.Mode())
 		}
 		reader := newCollector(source{Snapshot: p})
