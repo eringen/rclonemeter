@@ -10,27 +10,61 @@ each transferred today. Compare sources over time or export their activity to CS
 
 ## Quick start
 
-Build with Go 1.26 or newer. The binary includes SQLite, time zone data,
-the dashboard and [TalkDOM](https://github.com/eringen/talkdom). It needs
-a running rclone process with [Remote Control (RC)](https://rclone.org/rc/)
-enabled.
+Download one executable from the [latest release](https://github.com/eringen/rclonemeter/releases/latest).
+SQLite, time zone data, the dashboard and [TalkDOM](https://github.com/eringen/talkdom)
+are built in. You need a running rclone process with
+[Remote Control (RC)](https://rclone.org/rc/) enabled.
+
+| System | Intel or AMD 64-bit | ARM64 |
+| --- | --- | --- |
+| macOS | [Intel](https://github.com/eringen/rclonemeter/releases/latest/download/rclonemeter-darwin-amd64) | [Apple silicon](https://github.com/eringen/rclonemeter/releases/latest/download/rclonemeter-darwin-arm64) |
+| Linux | [AMD64](https://github.com/eringen/rclonemeter/releases/latest/download/rclonemeter-linux-amd64) | [ARM64](https://github.com/eringen/rclonemeter/releases/latest/download/rclonemeter-linux-arm64) |
+| Windows | [AMD64](https://github.com/eringen/rclonemeter/releases/latest/download/rclonemeter-windows-amd64.exe) | [ARM64](https://github.com/eringen/rclonemeter/releases/latest/download/rclonemeter-windows-arm64.exe) |
+
+Compare the downloaded file's SHA-256 hash with
+[SHA256SUMS](https://github.com/eringen/rclonemeter/releases/latest/download/SHA256SUMS)
+using `shasum -a 256` on macOS, `sha256sum` on Linux or `Get-FileHash`
+in PowerShell. The builds have no Apple notarization or Windows publisher
+signature.
+
+Rename the executable to `rclonemeter` or `rclonemeter.exe`. Save
+[example.json](https://github.com/eringen/rclonemeter/releases/latest/download/example.json)
+as `config.json` in the same writable folder. The example expects an RC
+listener on `127.0.0.1:5572`. Edit the URL or configure authentication
+if your setup differs.
+
+From that folder on macOS or Linux, run
+
+```sh
+chmod +x rclonemeter
+./rclonemeter --check
+./rclonemeter
+```
+
+In Windows PowerShell, run
+
+```powershell
+.\rclonemeter.exe --check
+.\rclonemeter.exe
+```
+
+Open [the dashboard](http://127.0.0.1:3030/) and allow two samples for rates.
+History starts with the first observation. Keep the process running to collect data.
+Use `--config` to specify a configuration file in a different directory.
+
+### Build from source
+
+With Go 1.26 or newer, run
 
 ```sh
 git clone https://github.com/eringen/rclonemeter.git
 cd rclonemeter
 go build -trimpath -o rclonemeter .
 cp example.json config.json
-./rclonemeter --check
-./rclonemeter
 ```
 
-The example expects an existing RC listener on `127.0.0.1:5572`. Edit the URL
-or configure authentication before running the check if your setup differs.
-Open [the dashboard](http://127.0.0.1:3030/) and allow two samples for rates.
-History starts with the first observation. Keep the process running to collect data.
-
-To install the command on your Go binary path, run `go install .` from the
-checkout. Use `rclonemeter --config /path/to/config.json` from any directory.
+To install the command on your Go binary path, use `go install .` from
+the checkout.
 
 ### Upgrading from Python
 
@@ -105,8 +139,8 @@ rclonemeter export --socket /run/rclone/media.sock --output /run/meter/media.jso
 
 Configure the corresponding source as
 `{"id":"media","snapshot":"/run/meter/media.json"}`. The exporter replaces a
-mode-0640 file once per second. It publishes only numeric counters. After
-five seconds without a fresh reading the dashboard marks the source offline.
+file once per second with mode 0640 on Unix. It publishes only numeric
+counters. After five seconds without a fresh reading the dashboard marks the source offline.
 
 ## Read the graphs
 
@@ -164,7 +198,11 @@ means no bytes were transferred during the observation.
 
 Run `go test ./...`, `go test -race ./...` and `go vet ./...` from the
 checkout. Tests use temporary databases, HTTP and WebSocket servers and
-a local Unix socket. They need no cloud account. The bundled browser
+a local Unix socket on macOS and Linux. They need no cloud account. The bundled browser
 assets are documented in [web/talkdom](web/talkdom/README.md).
+
+The [release workflow](.github/workflows/release.yml) tests and builds each
+platform on a native runner. A stable version tag such as `v0.2.0` must
+match `--version`. Publishing starts after all six builds pass.
 
 [MIT license](LICENSE)
